@@ -277,7 +277,7 @@
     };
   }
 
-  async function createSpotHere(pos) {
+  async function createSpotHere(pos, when) {
     // Name it after the official public spot right here (ramp, park, pier), else a map suggestion; guess saltwater near a tide station
     try { await officialEnsure(pos); } catch (e) { /* offline: whatever this phone already knows is used */ }
     const off = officialNear(pos);
@@ -286,7 +286,7 @@
     const named = off ? { name: off.o.name, kind: OFFICIAL_KINDS[off.o.kind] || "dock", official: off.o } : osm;
     const st = stationFor({ lat: pos.lat, lng: pos.lng });
     const row = {
-      name: named ? named.name : `Quick spot · ${new Date().toLocaleDateString([], { month: "short", day: "numeric" })}`,
+      name: named ? named.name : `Quick spot · ${(when || new Date()).toLocaleDateString([], { month: "short", day: "numeric" })}`,
       spot_type: named ? ({ ramp: "ramp", jetty: "jetty", bridge: "bridge", pier: "pier", dock: "dock" }[named.kind] || "dock") : "dock",
       water_type: named && named.official && named.official.water_type ? named.official.water_type : st.dist != null && st.dist < 1.5 ? "saltwater" : "brackish",
       public_access: named && named.official ? "yes" : "unsure", added_by: me.name, lat: pos.lat, lng: pos.lng, is_private: true,
@@ -297,6 +297,37 @@
     return data;
   }
 
+  // 🎣 "Save these as a trip too" (js/83): make the finished trip the photos came from, before its first catch goes in. Every fish of the trip carries
+  // the same `trip` note, so whichever uploads first makes it and the rest find it done. Conditions are looked up for the hours of the trip, not today's.
+  const photoTripsDone = new Set();
+  async function tripFromPhotos(t, item, keep) {
+    if (photoTripsDone.has(t.id)) return;
+    const at = new Date(t.started_at), end = new Date(t.ended_at);
+    let spot = t.choice !== "__new" ? (spots || []).find(s => s.id === t.choice) : null;
+    if (t.choice === "__new") {
+      const near = nearbySpots(t.pos)[0];
+      spot = near && near.d <= QC_NEAR_MI ? near.s : await createSpotHere(t.pos, at);
+      if (!(spots || []).some(s => s.id === spot.id)) spots = (spots || []).concat(spot);
+    }
+    if (!spot) { photoTripsDone.add(t.id); return; }   // spot deleted since: the fish still save, without a trip
+    const hours = [], times = [], none = p => Promise.resolve(p).catch(() => null), fresh = spot.water_type === "freshwater";
+    for (let h = at.getTime() + 30 * 60000; h < end.getTime() && times.length < 24; h += 3600000) times.push(new Date(h));
+    if (!times.length) times.push(new Date((at.getTime() + end.getTime()) / 2));
+    for (const d of times) {
+      const [tide, wx, wt] = await Promise.all([fresh ? null : none(tideStageAt(d, stationFor(spot).id, spot.tide_offset_min)), none(weatherAt(d, spot.lat, spot.lng)),
+        !fresh && hasLoc(spot) ? none(waterTempAt(spot.lat, spot.lng, d)) : null]);
+      let sol = null, moon = null; try { sol = solunarAt(d) || "none"; moon = moonAt(d).phase; } catch (e) { /* no moon times */ }
+      const mph = wx && wx.windMph != null ? wx.windMph : null;
+      hours.push({ tide, trend: (wx && wx.trend) || null, tod: timeOfDay(d), sol, moon, wind: windBand(mph), water: wt ? waterBand(wt.f) : null, mph });
+    }
+    addPending({ id: t.id, spot_id: spot.id, started_at: t.started_at, created_by: me.id, ended_at: t.ended_at, fish: Math.min(1000, t.fish), hours, notes: "Made from photos" });
+    await syncSessions();
+    if (keep && pendingSessions().some(x => x.id === t.id) && (item.tripTries || 0) < 3) {   // didn't reach the database: wait, so the fish stay linked to it
+      item.tripTries = (item.tripTries || 0) + 1; await keep(item); throw new Error("Failed to fetch");
+    }
+    photoTripsDone.add(t.id);
+  }
+
   // Save one quick catch. Used right away when there's signal, and later for catches waiting in the queue.
   // `item.choice` is updated once a new spot exists, so a retry never creates the spot twice.
   async function saveQuickCatch(item, onSpotCreated) {
@@ -304,7 +335,7 @@
     let spot;
     if (item.choice === "__new") {
       const near = item.pos && nearbySpots(item.pos)[0];
-      spot = near && near.d <= QC_NEAR_MI ? near.s : await createSpotHere(item.pos); // reuse a spot made since (e.g. by an earlier queued catch)
+      spot = near && near.d <= QC_NEAR_MI ? near.s : await createSpotHere(item.pos, when); // reuse a spot made since (e.g. by an earlier queued catch)
       item.choice = spot.id;
       if (onSpotCreated) await onSpotCreated(item);
       if (!(spots || []).some(s => s.id === spot.id)) spots = (spots || []).concat(spot);
@@ -312,7 +343,12 @@
       spot = (spots || []).find(s => s.id === item.choice);
       if (!spot) throw new Error("That spot no longer exists");
     }
-    const c = await conditionsFor(spot, when);
+    // `onSpotCreated` = the upload list's "remember this" (queuePut). With it, each finished step is kept, so a retry never logs the fish twice or loses a photo.
+    const keep = onSpotCreated;
+    let c = {}, best = null, id = item.savedId;
+    if (!id) {
+    if (item.trip) await tripFromPhotos(item.trip, item, keep);
+    c = await conditionsFor(spot, when);
     const base = { spot_id: spot.id, caught_at: when.toISOString(), species: item.species, how_many: item.count, bait: item.bait, caught_by: item.name, ...c };
     if (item.vis) base.visibility = item.vis;
     Object.assign(base, sizeFields(item.species, item.length, item.weight));
@@ -321,12 +357,18 @@
     if (error && item.session && /foreign key|session/i.test(error.message || "")) // the trip didn't reach the database — keep the catch anyway
       ({ data: saved, error } = await db.from("catches").insert(base).select("id").single());
     if (error) throw error;
-    await saveCatchGeo(saved.id, item.pos); // live GPS stamp for geo-locked contests
-    const best = tankCheck({ id: saved.id, species: item.species, how_many: item.count, caught_at: base.caught_at, spot_id: spot.id, weight_lb: base.weight_lb, length_in: base.length_in }); // ✨ new best?
+    id = saved.id;
+    if (keep) { item.savedId = id; await keep(item); }
+    await saveCatchGeo(id, item.pos); // live GPS stamp for geo-locked contests
+    best = tankCheck({ id, species: item.species, how_many: item.count, caught_at: base.caught_at, spot_id: spot.id, weight_lb: base.weight_lb, length_in: base.length_in }); // ✨ new best?
+    }
     let photoOk = true;
-    if (item.blob) {
-      try { await uploadPhoto(new File([item.blob], "catch.jpg", { type: "image/jpeg" }), spot.id, saved.id, { when, lat: item.pos ? item.pos.lat : null, lng: item.pos ? item.pos.lng : null }); }
-      catch (pe) { photoOk = false; }
+    const pics = [item.blob].concat(item.extra || []).filter(Boolean);   // extra = more photos of the same fish (js/83)
+    for (let k = item.photosDone || 0; k < pics.length; k++) {
+      try {
+        await uploadPhoto(new File([pics[k]], "catch.jpg", { type: "image/jpeg" }), spot.id, id, { when, lat: item.pos ? item.pos.lat : null, lng: item.pos ? item.pos.lng : null }, !!keep);
+        if (keep) { item.photosDone = k + 1; await keep(item); }
+      } catch (pe) { if (keep && isNetErr(pe)) throw pe; photoOk = false; }
     }
     expanded.add(spot.id);
     return { spot, c, photoOk, best };
@@ -426,10 +468,12 @@
     flushing = true;
     await syncSessions(); // a catch may belong to a trip that started without signal
     $("pending-text").textContent = "⏳ Uploading saved catches…";
-    let sent = 0, stuck = null;
+    let sent = 0, stuck = null, noPic = 0;
     for (const item of items) {
+      if (items.length > 1) $("pending-text").textContent = `⏳ Uploading catch ${sent + 1} of ${items.length}…`;
       try {
-        await saveQuickCatch(item, it => queuePut(it)); // remember the new spot before going further
+        const r = await saveQuickCatch(item, it => queuePut(it)); // remember the new spot before going further
+        if (!r.photoOk) noPic++;
         await queueDel(item.id);
         sent++;
       } catch (err) {
@@ -438,7 +482,7 @@
       }
     }
     flushing = false;
-    if (sent) { setOffline(false); toast(`✓ ${sent} saved catch${sent === 1 ? "" : "es"} uploaded`); await loadSpots(); }
+    if (sent) { setOffline(false); toast(`✓ ${sent} saved catch${sent === 1 ? "" : "es"} uploaded` + (noPic ? ` (${noPic} without a photo; add it with Edit)` : "")); await loadSpots(); }
     if (stuck) toast("One saved catch couldn't upload: " + stuck, 8000);
     updatePendingBar();
   }
@@ -639,9 +683,10 @@
   $("qc-skip").addEventListener("click", () => { qc.blob = null; qc.when = new Date(); qc.source = ""; showReview(); });
   $("qc-back").addEventListener("click", () => { $("qc-review").hidden = true; $("qc-cam").hidden = false; qc.blob = null; if (qc.measure) mTiltStart(); startCamera(); });
   $("qc-file").addEventListener("change", async () => {
-    const f = $("qc-file").files[0];
+    const picked = Array.from($("qc-file").files || []), f = picked[0];
     $("qc-file").value = "";
     if (!f) return;
+    if (picked.length > 1) { closeQuickCatch(); codeThen("batch", () => openBatch(picked)); return; }   // several photos → several catches (js/83)
     const info = await photoInfo(f);
     qc.blob = await compressImage(f);
     const validTime = info.when && info.when - Date.now() < 15 * 60000;

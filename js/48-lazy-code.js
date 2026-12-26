@@ -7,6 +7,7 @@ const LAZY_CODE = {
     "js/44-admin-hide.js", "js/45-admin-official.js", "js/47-admin-gated.js", "js/57-fishid-review.js"],
   games: ["js/51-games.js", "js/52-games-more.js"],
   learn: ["js/62-learn.js"],
+  batch: ["js/83-batch-catch.js"],
   biz: ["js/71-business-pages.js"],
   tank: ["js/72-tank-art.js", "js/73-tank-screen.js"],
   wx: ["js/75-weather-screen.js", "js/76-weather-hours.js", "js/77-weather-wind-pressure.js", "js/78-weather-water.js", "js/79-weather-sun-moon.js", "js/80-weather-days.js"]

@@ -566,6 +566,11 @@
   // ---- ✨ What's new: a short list of changes, shown once per update (newest entry first) ----
   // To announce something: add an entry at the TOP of this list with a new id (the date works) — people who haven't seen it get the popup once.
   const WHATS_NEW = [
+    { id: "2026-12-26b", title: "🖼 Log a whole day of fish at once", items: [
+      "Tap 📸, then Gallery, and pick up to 30 photos. Each one becomes its own catch, with the time and spot filled in when the photo has them.",
+      "Pick one spot, who can see them and the bait for all of them, or change any fish on its own. 🔍 Identify them all gives a first guess at each species.",
+      "Forgot to start a trip? Tick \"Save as a trip too\" and your hours are saved with the fish.",
+      "Took two photos of one fish? Tap \"Same fish as above\". After you save, they upload one by one, and lost signal won't lose any."] },
     { id: "2026-12-26a", title: "🐟 Know when a friend catches one", items: [
       "When a friend posts a fish you get an alert with their name, the fish and its size. Tap it to go straight to the catch. If they post several in a row, the first one buzzes and the rest wait in your 🔔 Alerts.",
       "Your friends get one when you post a 👥 Friends or 🌎 Public catch. The alert never names the spot, and 🔒 Private catches never send one.",
@@ -1423,7 +1428,7 @@
 
   // Is the person in the middle of typing or logging something? Then never reload on them.
   function busy() {
-    return !$("qc").hidden || !$("spot-form").hidden || !!openCatchSpot || !$("viewer").hidden || !!placing ||
+    return !$("qc").hidden || !!($("bc") && !$("bc").hidden) || !$("spot-form").hidden || !!openCatchSpot || !$("viewer").hidden || !!placing ||
       (document.activeElement && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName));
   }
 
@@ -1440,7 +1445,7 @@
       return false;
     }
     document.addEventListener("touchstart", e => {
-      if (window.scrollY > 0 || busy() || e.target.closest("#map, #qc, #viewer, #cond-more.as-sheet, select, input, textarea") || inScrolledBox(e.target)) { startY = null; return; }
+      if (window.scrollY > 0 || busy() || e.target.closest("#map, #qc, #bc, #viewer, #cond-more.as-sheet, select, input, textarea") || inScrolledBox(e.target)) { startY = null; return; }
       startY = e.touches[0].clientY; dist = 0;
     }, { passive: true });
     document.addEventListener("touchmove", e => {
