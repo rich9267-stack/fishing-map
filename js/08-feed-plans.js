@@ -76,7 +76,7 @@
   function feedCard(c, o) {
       const spot = (spots || []).find(x => x.id === c.spot_id);
       // Clean Social look: avatar · (Name @handle · time … ⋯) · catch line · grey detail line · photo · cheer / comment / share
-      const item = el("div", "feed-item feed-post");
+      const item = el("div", "feed-item feed-post"); item.dataset.catch = c.id; if (c.id === feedHit) item.classList.add("feed-hit");
       const nm = o.who || c.caught_by || "Someone", pid = c.created_by, mineCard = !!(me && pid === me.id);
       const openWho = () => { if (o.onWho) o.onWho(); else if (pid && typeof showProfile === "function") showProfile(pid); };
       const avN = typeof personAvatar === "function" ? personAvatar(pid, nm, 40) : typeof avatarNode === "function" ? avatarNode(null, nm, 40, null) : el("span", null, nm[0]);
@@ -182,6 +182,26 @@
       more.addEventListener("click", () => { feedShown += 30; redrawFeeds(); });
       box.appendChild(more);
     }
+  }
+
+  // "🐟 Rico caught a Snook" alert (setup/132): open the Feed on that catch. It may be newer than what this phone has loaded.
+  let feedHit = null;   // stays lit through the Feed's own redraws (cheers and photos arrive a moment later)
+  async function openFeedCatch(id) {
+    feedMode = "circle"; if (typeof comMark === "function") comMark("feed"); else showView("feed");
+    window.scrollTo({ top: 0 });
+    const sorted = () => Object.values(catchesBySpot).flat().sort((a, b) => new Date(b.caught_at) - new Date(a.caught_at));
+    let at = sorted().findIndex(c => c.id === id);
+    if (at < 0) {
+      try { await loadSpots(); await loadCatches(); } catch (e) { /* the Feed shows its own error */ }
+      at = sorted().findIndex(c => c.id === id);
+    }
+    if ($("view-feed").hidden || feedMode !== "circle") return;   // went somewhere else meanwhile
+    if (at < 0) { toast("That catch isn't shared any more, or there's no signal."); return; }
+    if (at >= feedShown) feedShown = at + 1;
+    feedHit = id; setTimeout(() => { if (feedHit === id) feedHit = null; }, 4000);
+    renderFeed();
+    const card = [...$("feed-list").children].find(x => x.dataset.catch === id);
+    if (card) card.scrollIntoView({ behavior: "smooth", block: "center" });
   }
 
   // ---- "Who's going?" plans (V4): post a trip, friends tap "I'm in" ----

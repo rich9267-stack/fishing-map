@@ -769,7 +769,7 @@
       try {
         const { data } = await db.from("notif_prefs").select("*").eq("user_id", me.id).maybeSingle();
         const p = data || { social: true, contests: true, trips: true };
-        $("push-p-social").checked = p.social !== false; $("push-p-contests").checked = p.contests !== false; $("push-p-trips").checked = p.trips !== false;
+        $("push-p-social").checked = p.social !== false; $("push-p-fc").checked = p.friend_catches !== false; $("push-p-contests").checked = p.contests !== false; $("push-p-trips").checked = p.trips !== false;
         $("push-p-wx").checked = p.weather !== false; $("push-p-rt").checked = p.red_tide !== false; $("push-p-weekly").checked = p.weekly !== false; $("push-p-cond").checked = !!p.conditions; $("push-c-opts").hidden = !p.conditions;
         $("push-c-time").value = String(p.cond_time || "06:30").slice(0, 5); $("push-c-radius").value = String(p.cond_radius_mi || 25);
         $("push-p-eve").checked = !!p.evening; $("push-e-opts").hidden = !p.evening; $("push-e-time").value = String(p.eve_time || "19:00").slice(0, 5); $("push-p-hu").checked = !!p.headsup;
@@ -817,7 +817,7 @@
     $("push-c-opts").hidden = !$("push-p-cond").checked;
     $("push-e-opts").hidden = !$("push-p-eve").checked;
     let tz = "America/New_York"; try { tz = Intl.DateTimeFormat().resolvedOptions().timeZone || tz; } catch (e) {}
-    const { error } = await db.from("notif_prefs").upsert({ user_id: me.id, social: $("push-p-social").checked, contests: $("push-p-contests").checked, trips: $("push-p-trips").checked,
+    const { error } = await db.from("notif_prefs").upsert({ user_id: me.id, social: $("push-p-social").checked, friend_catches: $("push-p-fc").checked, contests: $("push-p-contests").checked, trips: $("push-p-trips").checked,
       weather: $("push-p-wx").checked, red_tide: $("push-p-rt").checked, weekly: $("push-p-weekly").checked, conditions: $("push-p-cond").checked, cond_time: $("push-c-time").value || "06:30", cond_radius_mi: +$("push-c-radius").value || 25,
       evening: $("push-p-eve").checked, eve_time: $("push-e-time").value || "19:00", headsup: $("push-p-hu").checked,
       ...(pushCondLoc ? { cond_lat: pushCondLoc.lat, cond_lng: pushCondLoc.lng } : {}),
@@ -879,6 +879,7 @@
       })();
     }
     else if (go === "trip" && q.get("id")) openSharedTrip(q.get("id"));
+    else if (go === "feed" && q.get("catch")) openFeedCatch(q.get("catch"));   // 🐟 a friend caught a fish (setup/132)
     else if (go === "stillout" && q.get("id")) openStillOut(q.get("id"));   // 🎣 Still out? alert at a trip's back-by time (setup/125)
     else if (go === "contest" && q.get("id")) { ctId = q.get("id"); ctView = "detail"; feedMode = "contests"; showView("feed"); window.scrollTo({ top: 0 }); }
     else if (go === "spot" && q.get("id")) { goToSpot(q.get("id"), false); }

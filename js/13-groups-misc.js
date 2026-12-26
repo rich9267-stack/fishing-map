@@ -566,6 +566,10 @@
   // ---- ✨ What's new: a short list of changes, shown once per update (newest entry first) ----
   // To announce something: add an entry at the TOP of this list with a new id (the date works) — people who haven't seen it get the popup once.
   const WHATS_NEW = [
+    { id: "2026-12-26a", title: "🐟 Know when a friend catches one", items: [
+      "When a friend posts a fish you get an alert with their name, the fish and its size. Tap it to go straight to the catch. If they post several in a row, the first one buzzes and the rest wait in your 🔔 Alerts.",
+      "Your friends get one when you post a 👥 Friends or 🌎 Public catch. The alert never names the spot, and 🔒 Private catches never send one.",
+      "Turn it on or off in Settings → Phone alerts → 🐟 Friends' catches."] },
     { id: "2026-11-09d", title: "🌧 Rain radar", items: [
       "The Weather screen has a small rain radar card: NOAA's radar around your place for the last hour, playing as a loop (⏸ to stop on the newest picture). Tap \"🗺 Open on the map\" to see it bigger.",
       "On the Map, Layers → 🌧 Rain radar puts the same loop over the map, with the picture's time in the corner. US only (lower 48, Alaska, Hawaii, Puerto Rico, Guam)."] },
